@@ -1,0 +1,11 @@
+# Weekly update pull requests for the actions in .github/workflows/. Dependabot waits 7 days
+# after a release before it proposes it. The C++ libraries come from depends/ (pinned by hash in
+# depends/packages/) or, in the macOS arm64 build, from Homebrew; Dependabot reads neither.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
