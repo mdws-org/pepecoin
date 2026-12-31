@@ -30,7 +30,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Verify runner architecture
         run: |
@@ -85,30 +87,38 @@ jobs:
         run: |
           make appbundle
           macdeployqt "$APP" -verbose=1
-          # macdeployqt does not follow @loader_path references between Boost
-          # dylibs, so the transitive Boost libraries libboost_thread needs
-          # (atomic, container, date_time) are missing from the bundle and the
-          # app fails at dyld time. Copy every @loader_path Boost referent that
-          # is absent and give it a matching install name.
+          # macdeployqt does not follow @loader_path or @rpath references between
+          # the dylibs it bundles, so transitive libraries are missing from the
+          # bundle: the Boost libraries libboost_thread needs (atomic, container,
+          # date_time) and libbrotlicommon, which libbrotlidec names by @rpath.
+          # Without them the app fails at dyld time, or Qt cannot load its cocoa
+          # platform plugin. Copy every such referent that is absent, from Boost's
+          # prefix or Homebrew's lib directory, keeping the install name it is
+          # referenced by.
           fw="$APP/Contents/Frameworks"
-          for _pass in 1 2 3; do
+          brewlib="$(brew --prefix)/lib"
+          for _pass in 1 2 3 4; do
             missing=""
             for dylib in "$fw"/*.dylib; do
-              for ref in $(otool -L "$dylib" | awk '/@loader_path\/libboost_/ {print $1}'); do
-                name="${ref#@loader_path/}"
+              for ref in $(otool -L "$dylib" | awk '$1 ~ /^@(loader_path|rpath)\/lib[^\/]*\.dylib$/ {print $1}'); do
+                name="${ref##*/}"
                 [ -f "$fw/$name" ] && continue
                 case " $missing " in
-                  *" $name "*) ;;
-                  *) missing="$missing $name" ;;
+                  *" $ref "*) ;;
+                  *) missing="$missing $ref" ;;
                 esac
               done
             done
             [ -z "$missing" ] && break
-            for name in $missing; do
-              echo "adding $name"
-              cp "$BOOST_PREFIX/lib/$name" "$fw/$name"
+            for ref in $missing; do
+              name="${ref##*/}"
+              src="$BOOST_PREFIX/lib/$name"
+              [ -f "$src" ] || src="$brewlib/$name"
+              [ -f "$src" ] || { echo "cannot find $name for $ref"; exit 1; }
+              echo "adding $name (referenced as $ref) from $src"
+              cp "$src" "$fw/$name"
               chmod u+w "$fw/$name"
-              install_name_tool -id "@loader_path/$name" "$fw/$name"
+              install_name_tool -id "$ref" "$fw/$name"
             done
           done
           # Strip rpaths that point outside the bundle. macdeployqt leaves build
@@ -216,7 +226,16 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           log "exit status: $rc"
-          [ "$rc" -eq 0 ] || { log "FAIL: -version exited $rc"; fail=1; }
+          if [ "$rc" -ne 0 ]; then
+            log "FAIL: -version exited $rc"; fail=1
+            # Qt reports only "could not load the platform plugin"; the loader's
+            # own reason is printed with QT_DEBUG_PLUGINS.
+            log "== QT_DEBUG_PLUGINS=1 $bin -version (plugin loader lines)"
+            QT_DEBUG_PLUGINS=1 perl -e 'alarm shift; exec @ARGV' 60 "$bin" -version 2>&1 \
+              | grep -iE 'cocoa|cannot load|library not loaded|reason|incompatible' | head -40 | tee -a "$VERIFY_LOG" || true
+            log "== otool -L libqcocoa.dylib"
+            otool -L "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" | tee -a "$VERIFY_LOG"
+          fi
 
           exit "$fail"
 
@@ -233,7 +252,7 @@ jobs:
           echo "DMG=$dmg" >> "$GITHUB_ENV"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Pepecoin-Qt-arm64-${{ github.sha }}
           path: |
