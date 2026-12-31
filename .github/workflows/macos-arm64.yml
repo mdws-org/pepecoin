@@ -216,7 +216,16 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           log "exit status: $rc"
-          [ "$rc" -eq 0 ] || { log "FAIL: -version exited $rc"; fail=1; }
+          if [ "$rc" -ne 0 ]; then
+            log "FAIL: -version exited $rc"; fail=1
+            # Qt reports only "could not load the platform plugin"; the loader's
+            # own reason is printed with QT_DEBUG_PLUGINS.
+            log "== QT_DEBUG_PLUGINS=1 $bin -version (plugin loader lines)"
+            QT_DEBUG_PLUGINS=1 perl -e 'alarm shift; exec @ARGV' 60 "$bin" -version 2>&1 \
+              | grep -iE 'cocoa|cannot load|library not loaded|reason|incompatible' | head -40 | tee -a "$VERIFY_LOG" || true
+            log "== otool -L libqcocoa.dylib"
+            otool -L "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" | tee -a "$VERIFY_LOG"
+          fi
 
           exit "$fail"
 
