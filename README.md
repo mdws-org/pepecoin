@@ -4,6 +4,8 @@
 Pepecoin Core [PEPE, Ᵽ]
 </h1>
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/mdws-org/pepecoin/badge)](https://scorecard.dev/viewer/?uri=github.com/mdws-org/pepecoin)
+
 ## Fork of pepecoinppc/pepecoin
 
 This repository continues [pepecoinppc/pepecoin](https://github.com/pepecoinppc/pepecoin). It is maintained in the [mdws-org](https://github.com/mdws-org) organization and has no affiliation with the Pepecoin project. Do not contact the Pepecoin project about this build.
